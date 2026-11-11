@@ -1,0 +1,52 @@
+from pathlib import Path
+from typing import List, Union
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+
+
+class Settings(BaseSettings):
+    APP_NAME: str = "ResumePilot API"
+    APP_VERSION: str = "0.1.0"
+    DEBUG: bool = True
+    API_V1_STR: str = "/api/v1"
+
+    # Database
+    DATABASE_URL: str = "sqlite:///./storage/resumepilot.db"
+
+    # OpenAI API Key (Kept strictly on the backend)
+    OPENAI_API_KEY: str = ""
+
+    # Storage paths
+    BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
+    STORAGE_DIR: Path = BASE_DIR / "storage"
+    RESUMES_DIR: Path = BASE_DIR / "storage" / "resumes"
+    UPLOADS_DIR: Path = BASE_DIR / "storage" / "uploads"
+
+    # CORS
+    CORS_ORIGINS: Union[str, List[str]] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v):
+        if isinstance(v, str):
+            return [origin.strip() for origin in v.split(",") if origin.strip()]
+        return v
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+
+settings = Settings()
+
+# Ensure critical directories exist
+settings.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+settings.RESUMES_DIR.mkdir(parents=True, exist_ok=True)
+settings.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
