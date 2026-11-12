@@ -1,21 +1,19 @@
-from typing import Dict, Any, Optional
-from pydantic import BaseModel, Field
+from typing import Optional, Dict, Any
+from pydantic import BaseModel
 
 
-class HealthCheckResponse(BaseModel):
-    status: str = Field(default="ok", description="Status of the API service")
+class HealthResponse(BaseModel):
+    status: str
     app_name: str
     version: str
-    timestamp: str
     database_connected: bool
-    openai_configured: bool
     storage_directories_ready: bool
-    storage_paths: Dict[str, str]
+    openai_configured: bool
+    details: Optional[Dict[str, Any]] = None
 
 
-class SystemOverviewResponse(BaseModel):
-    app_name: str
-    version: str
-    environment: str
-    counts: Dict[str, int]
-    system_readiness: Dict[str, Any]
+class SystemOverview(BaseModel):
+    resumes_count: int
+    achievements_count: int
+    proposed_changes_pending: int
+    user_name: Optional[str] = ""

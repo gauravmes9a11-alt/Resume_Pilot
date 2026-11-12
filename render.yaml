@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: resumepilot
+    runtime: docker
+    dockerfilePath: Dockerfile
+    plan: free
+    region: oregon
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        value: "*"
+    disk:
+      name: resumepilot-storage
+      mountPath: /app/storage
+      sizeGB: 1
+

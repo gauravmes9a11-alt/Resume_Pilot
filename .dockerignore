@@ -1,0 +1,36 @@
+# Git & VCS
+.git
+.gitignore
+
+# Python
+**/__pycache__
+**/*.py[cod]
+**/*$py.class
+**/.pytest_cache
+backend/venv
+.venv
+env/
+
+# Node
+**/node_modules
+**/dist
+**/.npm
+
+# Storage & DB
+storage/*.db
+storage/*.db-journal
+storage/resumes/*
+!storage/resumes/.gitkeep
+storage/uploads/*
+!storage/uploads/.gitkeep
+
+# Local env & IDE
+**/.env
+**/.env.*
+!.env.example
+.vscode
+.idea
+*.log
+.DS_Store
+Thumbs.db
+

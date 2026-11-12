@@ -5,9 +5,13 @@ __pycache__/
 backend/venv/
 .env
 
-# Database
+# Database & Local Storage
 storage/*.db
 storage/*.db-journal
+storage/resumes/*
+!storage/resumes/.gitkeep
+storage/uploads/*
+!storage/uploads/.gitkeep
 
 # Node
 node_modules/
