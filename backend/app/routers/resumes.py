@@ -3,9 +3,14 @@ import uuid
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
+import io
+from reportlab.lib.pagesizes import letter
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib import colors
 
 from app.config import settings
 from app.database import get_db
@@ -278,6 +283,197 @@ def download_resume(resume_id: int, db: Session = Depends(get_db)):
         path=file_path,
         media_type=media_type,
         filename=resume.original_filename or f"resume_{resume.id}.{resume.file_type}",
+    )
+
+
+@router.post("/{resume_id}/versions/{version_id}/restore")
+def restore_version(resume_id: int, version_id: int, db: Session = Depends(get_db)):
+    """Set a specific version as the active baseline."""
+    resume = db.query(Resume).filter(Resume.id == resume_id).first()
+    if not resume:
+        raise HTTPException(status_code=404, detail="Resume not found")
+
+    target_version = db.query(ResumeVersion).filter(ResumeVersion.id == version_id, ResumeVersion.resume_id == resume.id).first()
+    if not target_version:
+        raise HTTPException(status_code=404, detail="Version not found")
+
+    db.query(ResumeVersion).filter(ResumeVersion.resume_id == resume.id).update({"is_active": False})
+    target_version.is_active = True
+    resume.is_active = True
+    db.commit()
+
+    return {
+        "status": "success",
+        "message": f"Restored Version {target_version.version_number} as active baseline.",
+        "version_number": target_version.version_number,
+    }
+
+
+def generate_resume_pdf(parsed_content: dict) -> io.BytesIO:
+    """Generate a clean ATS-optimized PDF document from structured resume data."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=36,
+        bottomMargin=36,
+    )
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        'DocTitle',
+        parent=styles['Heading1'],
+        fontSize=18,
+        leading=22,
+        textColor=colors.HexColor('#0f172a'),
+        spaceAfter=4,
+    )
+    contact_style = ParagraphStyle(
+        'Contact',
+        parent=styles['Normal'],
+        fontSize=9,
+        leading=12,
+        textColor=colors.HexColor('#475569'),
+        spaceAfter=8,
+    )
+    heading_style = ParagraphStyle(
+        'SectionHeading',
+        parent=styles['Heading2'],
+        fontSize=11,
+        leading=14,
+        textColor=colors.HexColor('#0d9488'),
+        spaceBefore=8,
+        spaceAfter=3,
+    )
+    body_style = ParagraphStyle(
+        'Body',
+        parent=styles['Normal'],
+        fontSize=9,
+        leading=12,
+        textColor=colors.HexColor('#1e293b'),
+    )
+    bullet_style = ParagraphStyle(
+        'Bullet',
+        parent=styles['Normal'],
+        fontSize=8.5,
+        leading=11,
+        leftIndent=12,
+        bulletIndent=4,
+        textColor=colors.HexColor('#334155'),
+        spaceAfter=2,
+    )
+
+    story = []
+    contact = parsed_content.get("contact", {})
+    name = contact.get("full_name") or "Candidate Resume"
+    story.append(Paragraph(name, title_style))
+
+    contact_parts = []
+    for k in ["email", "phone", "location", "linkedin_url", "github_url"]:
+        if contact.get(k):
+            contact_parts.append(str(contact[k]))
+    if contact_parts:
+        story.append(Paragraph(" • ".join(contact_parts), contact_style))
+    story.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor('#cbd5e1'), spaceAfter=6))
+
+    # Summary
+    if parsed_content.get("summary"):
+        story.append(Paragraph("PROFESSIONAL SUMMARY", heading_style))
+        story.append(Paragraph(str(parsed_content["summary"]), body_style))
+        story.append(Spacer(1, 4))
+
+    # Skills
+    skills = parsed_content.get("skills", [])
+    if skills:
+        story.append(Paragraph("TECHNICAL SKILLS", heading_style))
+        story.append(Paragraph(", ".join(skills), body_style))
+        story.append(Spacer(1, 4))
+
+    # Experience
+    experience = parsed_content.get("experience", [])
+    if experience:
+        story.append(Paragraph("WORK EXPERIENCE", heading_style))
+        for exp in experience:
+            title_line = f"<b>{exp.get('title', 'Role')}</b>"
+            if exp.get('company'):
+                title_line += f" — {exp['company']}"
+            date_line = f"{exp.get('start_date', '')} - {exp.get('end_date', '')}".strip(" -")
+            if date_line:
+                title_line += f" ({date_line})"
+            story.append(Paragraph(title_line, body_style))
+            for b in exp.get('bullets', []):
+                story.append(Paragraph(f"• {b}", bullet_style))
+            story.append(Spacer(1, 3))
+
+    # Projects
+    projects = parsed_content.get("projects", [])
+    if projects:
+        story.append(Paragraph("KEY PROJECTS", heading_style))
+        for proj in projects:
+            p_line = f"<b>{proj.get('name', 'Project')}</b>"
+            if proj.get('technologies'):
+                p_line += f" [{', '.join(proj['technologies'])}]"
+            story.append(Paragraph(p_line, body_style))
+            for b in proj.get('bullets', []):
+                story.append(Paragraph(f"• {b}", bullet_style))
+            story.append(Spacer(1, 3))
+
+    # Education
+    education = parsed_content.get("education", [])
+    if education:
+        story.append(Paragraph("EDUCATION", heading_style))
+        for edu in education:
+            edu_line = f"<b>{edu.get('degree') or edu.get('institution')}</b>"
+            if edu.get('degree') and edu.get('institution'):
+                edu_line += f", {edu['institution']}"
+            date_line = f"{edu.get('start_date', '')} - {edu.get('end_date', '')}".strip(" -")
+            if date_line:
+                edu_line += f" ({date_line})"
+            story.append(Paragraph(edu_line, body_style))
+            story.append(Spacer(1, 3))
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+
+@router.get("/{resume_id}/export/pdf")
+def export_resume_pdf(resume_id: int, version_id: Optional[int] = None, db: Session = Depends(get_db)):
+    """Dynamically generate and export an ATS-optimized PDF from parsed resume data."""
+    resume = db.query(Resume).filter(Resume.id == resume_id).first()
+    if not resume:
+        raise HTTPException(status_code=404, detail="Resume not found")
+
+    if version_id:
+        version = db.query(ResumeVersion).filter(ResumeVersion.id == version_id, ResumeVersion.resume_id == resume.id).first()
+    else:
+        version = (
+            db.query(ResumeVersion)
+            .filter(ResumeVersion.resume_id == resume.id, ResumeVersion.is_active == True)
+            .first()
+        )
+        if not version:
+            version = (
+                db.query(ResumeVersion)
+                .filter(ResumeVersion.resume_id == resume.id)
+                .order_by(desc(ResumeVersion.version_number))
+                .first()
+            )
+
+    if not version or not version.parsed_content:
+        raise HTTPException(status_code=404, detail="No parsed content available to export.")
+
+    pdf_buffer = generate_resume_pdf(version.parsed_content)
+    filename = f"ResumePilot_v{version.version_number}_{resume.original_filename or 'resume'}.pdf"
+    if not filename.endswith(".pdf"):
+        filename += ".pdf"
+
+    return StreamingResponse(
+        pdf_buffer,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
