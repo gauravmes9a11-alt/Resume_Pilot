@@ -25,7 +25,12 @@ def check_health(db: Session = Depends(get_db)):
         and settings.UPLOADS_DIR.exists()
     )
 
-    openai_ready = bool(settings.OPENAI_API_KEY and settings.OPENAI_API_KEY.startswith("sk-"))
+    api_key = settings.OPENAI_API_KEY.strip() if settings.OPENAI_API_KEY else ""
+    openai_ready = bool(
+        api_key
+        and len(api_key) > 8
+        and api_key != "your_openai_api_key_here"
+    )
 
     overall_status = "ok" if (db_ok and storage_ok) else "degraded"
 
