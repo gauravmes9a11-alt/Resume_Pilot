@@ -39,8 +39,14 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def fix_database_url(cls, v: str) -> str:
-        if isinstance(v, str) and v.startswith("postgres://"):
-            return v.replace("postgres://", "postgresql://", 1)
+        if isinstance(v, str):
+            if v.startswith("postgres://"):
+                return v.replace("postgres://", "postgresql://", 1)
+            if v.startswith("sqlite:///./storage/"):
+                base_dir = Path(__file__).resolve().parent.parent.parent
+                subpath = v.replace("sqlite:///./storage/", "")
+                resolved_db = (base_dir / "storage" / subpath).resolve()
+                return f"sqlite:///{resolved_db.as_posix()}"
         return v
 
     @field_validator("CORS_ORIGINS", mode="before")

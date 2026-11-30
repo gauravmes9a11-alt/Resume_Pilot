@@ -12,6 +12,8 @@ services:
         value: "false"
       - key: OPENAI_API_KEY
         sync: false
+      - key: DATABASE_URL
+        value: sqlite:////app/storage/resumepilot.db
       - key: CORS_ORIGINS
         value: "*"
     disk:
